@@ -1,6 +1,12 @@
 # Changelog
 
 本插件所有版本的显著变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+## [1.0.6]
+
+### 优化
+
+- API 路由标记：生成请求按 http.json 的 OpenAPI 参数定义补齐骨架——`requestBody` 生成 JSON body（解析 `$ref` DTO、嵌套对象/数组，样例值按 example > default > enum > 类型占位），query/path 参数拼入 URL；仅 2026.2+ 生效，低版本保持裸请求行
+
 ## [1.0.5]
 
 ### 新增

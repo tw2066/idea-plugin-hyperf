@@ -3,6 +3,7 @@ package com.base.idea.hyperf.apidoc;
 import com.base.idea.hyperf.util.IdeHelper;
 import com.intellij.ide.scratch.ScratchFileService;
 import com.intellij.ide.scratch.ScratchRootType;
+import com.intellij.openapi.application.ApplicationInfo;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
@@ -41,7 +42,7 @@ public final class ApiRequestScratchWriter {
             try {
                 offset = ApplicationManager.getApplication().runWriteAction(
                         (com.intellij.openapi.util.ThrowableComputable<Integer, IOException>)
-                                () -> appendRequestLine(file, route.getRequestLine(baseUrl)));
+                                () -> appendRequestText(file, buildRequestText(route, baseUrl)));
             } catch (IOException e) {
                 IdeHelper.notifyWarning(project, "Cannot write " + fileName + ": " + e.getMessage());
                 return;
@@ -100,8 +101,20 @@ public final class ApiRequestScratchWriter {
         return false;
     }
 
-    /** 追加请求行并返回其起始偏移;已有内容非空且不以 ### 结尾时补分隔 */
-    private static int appendRequestLine(@NotNull VirtualFile file, @NotNull String requestLine) throws IOException {
+    /**
+     * 生成请求文本:2026.2+(baseline 262)带参数骨架(query/path 样例值 + JSON body);
+     * 低版本保持裸请求行。
+     */
+    private static @NotNull String buildRequestText(@NotNull ApiRoute route, @NotNull String baseUrl) {
+        if (ApplicationInfo.getInstance().getBuild().getBaselineVersion() < 262) {
+            return route.getRequestLine(baseUrl);
+        }
+        String resolvedPath = ApiRequestTemplate.applyParams(route.path, route.pathParams, route.queryParams);
+        return ApiRequestTemplate.buildRequestText(route.getRequestLine(baseUrl, resolvedPath), route.jsonBody);
+    }
+
+    /** 追加请求文本并返回其起始偏移;已有内容非空且不以 ### 结尾时补分隔 */
+    private static int appendRequestText(@NotNull VirtualFile file, @NotNull String requestText) throws IOException {
         String old = VfsUtilCore.loadText(file);
         StringBuilder sb = new StringBuilder(old);
         if (!old.isEmpty()) {
@@ -114,7 +127,7 @@ public final class ApiRequestScratchWriter {
             sb.append("\n");
         }
         int offset = sb.length();
-        sb.append(requestLine).append("\n");
+        sb.append(requestText).append("\n");
         VfsUtil.saveText(file, sb.toString());
         return offset;
     }

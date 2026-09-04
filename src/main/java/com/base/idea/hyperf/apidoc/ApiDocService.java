@@ -141,7 +141,8 @@ public final class ApiDocService {
                 if (!HTTP_METHODS.contains(httpMethod) || !methodEntry.getValue().isJsonObject()) {
                     continue;
                 }
-                JsonElement codePath = methodEntry.getValue().getAsJsonObject().get("x-code-path");
+                JsonObject operation = methodEntry.getValue().getAsJsonObject();
+                JsonElement codePath = operation.get("x-code-path");
                 if (codePath == null || !codePath.isJsonPrimitive()) {
                     continue;
                 }
@@ -150,7 +151,35 @@ public final class ApiDocService {
                 if (idx <= 0 || idx >= codePathValue.length() - 2) {
                     continue;
                 }
-                routes.add(new ApiRoute(httpMethod.toUpperCase(Locale.ROOT), apiPath, codePathValue));
+                String jsonBody = ApiRequestTemplate.buildJsonBody(operation, root);
+                List<ApiParam> pathParams = new ArrayList<>();
+                List<ApiParam> queryParams = new ArrayList<>();
+                JsonElement parameters = operation.get("parameters");
+                if (parameters != null && parameters.isJsonArray()) {
+                    for (JsonElement paramElement : parameters.getAsJsonArray()) {
+                        if (!paramElement.isJsonObject()) {
+                            continue;
+                        }
+                        JsonObject param = paramElement.getAsJsonObject();
+                        JsonElement in = param.get("in");
+                        JsonElement name = param.get("name");
+                        if (in == null || !in.isJsonPrimitive() || name == null || !name.isJsonPrimitive()) {
+                            continue;
+                        }
+                        // header/cookie 参数不生成
+                        String inValue = in.getAsString();
+                        if (!"path".equals(inValue) && !"query".equals(inValue)) {
+                            continue;
+                        }
+                        ApiParam apiParam = new ApiParam(name.getAsString(), ApiRequestTemplate.sampleValue(param.get("schema"), root));
+                        if ("path".equals(inValue)) {
+                            pathParams.add(apiParam);
+                        } else {
+                            queryParams.add(apiParam);
+                        }
+                    }
+                }
+                routes.add(new ApiRoute(httpMethod.toUpperCase(Locale.ROOT), apiPath, codePathValue, jsonBody, pathParams, queryParams));
             }
         }
         return new ApiDocModel(baseUrl, routes);
