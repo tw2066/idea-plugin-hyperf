@@ -7,11 +7,14 @@ import com.intellij.codeInsight.daemon.LineMarkerInfo;
 import com.intellij.codeInsight.daemon.LineMarkerProvider;
 import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.markup.GutterIconRenderer;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.intellij.openapi.ui.popup.PopupStep;
 import com.intellij.openapi.ui.popup.util.BaseListPopupStep;
 import com.intellij.openapi.util.text.StringUtil;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -27,7 +30,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -37,7 +39,8 @@ import java.util.List;
  * <p>两类位置：接口声明名旁；类型声明处（{@link PhpTypeDeclaration} 内的类引用，
  * 如 {@code #[Inject] private FooInterface $x}、构造器参数）解析目标是接口且存在生效绑定。
  * 同一行有多个绑定（如一行多个构造器参数）时只在首个绑定上显示一个图标，点击弹列表选择。
- * 绑定解析走索引，故不做 DumbAware。
+ * 绑定解析经 {@link DiBindingResolver#resolveTarget}（di-map.json 运行时映射优先，回退静态索引），
+ * class 为空的映射（闭包工厂等）点击改为打开定义文件。静态解析走索引，故不做 DumbAware。
  */
 public class DiBindingLineMarkerProvider implements LineMarkerProvider {
 
@@ -45,9 +48,9 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
     private static class Target {
         final PsiElement ref;
         final String label;
-        final DiBindingValue value;
+        final DiBindingTarget value;
 
-        Target(PsiElement ref, String label, DiBindingValue value) {
+        Target(PsiElement ref, String label, DiBindingTarget value) {
             this.ref = ref;
             this.label = label;
             this.value = value;
@@ -61,7 +64,7 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
             if (!phpClass.isInterface() || phpClass.getNameIdentifier() == null || phpClass.getFQN() == null) {
                 return null;
             }
-            DiBindingValue winner = resolveBinding(phpClass.getNameIdentifier(), phpClass.getFQN());
+            DiBindingTarget winner = resolveBinding(phpClass.getNameIdentifier(), phpClass.getFQN());
             if (winner == null) {
                 return null;
             }
@@ -79,7 +82,7 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
                     || ((PhpClass) resolved).getFQN() == null) {
                 return null;
             }
-            DiBindingValue winner = resolveBinding(element, ((PhpClass) resolved).getFQN());
+            DiBindingTarget winner = resolveBinding(element, ((PhpClass) resolved).getFQN());
             if (winner == null) {
                 return null;
             }
@@ -119,7 +122,7 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
                     || ((PhpClass) resolved).getFQN() == null) {
                 continue;
             }
-            DiBindingValue winner = resolveBinding(ref, ((PhpClass) resolved).getFQN());
+            DiBindingTarget winner = resolveBinding(ref, ((PhpClass) resolved).getFQN());
             if (winner != null) {
                 targets.add(new Target(ref, ref.getText(), winner));
             }
@@ -128,11 +131,11 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
     }
 
     @Nullable
-    private static DiBindingValue resolveBinding(@NotNull PsiElement anchor, @NotNull String interfaceFqn) {
+    private static DiBindingTarget resolveBinding(@NotNull PsiElement anchor, @NotNull String interfaceFqn) {
         if (!HyperfStartupActivity.isEnabled(anchor.getProject())) {
             return null;
         }
-        return DiBindingResolver.resolveWinningBinding(
+        return DiBindingResolver.resolveTarget(
                 anchor.getProject(), StringUtil.trimStart(interfaceFqn, "\\"));
     }
 
@@ -140,7 +143,7 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
     private static LineMarkerInfo<?> createMarker(@NotNull PsiElement anchor, @NotNull List<Target> targets) {
         Project project = anchor.getProject();
         String tooltip = targets.size() == 1
-                ? "Dependencies: \\" + targets.get(0).value.implFqn
+                ? "Dependencies: " + targets.get(0).value.displayText()
                 : "Dependencies: " + targets.size() + " bindings";
         return new LineMarkerInfo<>(
                 anchor,
@@ -162,7 +165,7 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
         JBPopupFactory.getInstance().createListPopup(new BaseListPopupStep<Target>("Dependencies", targets) {
             @Override
             public @NotNull String getTextFor(Target value) {
-                return value.label + " → \\" + value.value.implFqn;
+                return value.label + " → " + value.value.displayText();
             }
 
             @Override
@@ -173,11 +176,24 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
         }).show(new RelativePoint(event));
     }
 
-    private static void navigateToImpl(@NotNull Project project, @NotNull DiBindingValue binding) {
-        Collection<PhpClass> classes = PhpIndex.getInstance(project).getAnyByFQN("\\" + binding.implFqn);
-        for (PhpClass phpClass : classes) {
-            phpClass.navigate(true);
+    /** 跳实现类；FQN 解析不到（快照过期等）或无类名（闭包工厂）时按 path 打开文件 */
+    private static void navigateToImpl(@NotNull Project project, @NotNull DiBindingTarget target) {
+        if (target.implFqn != null) {
+            for (PhpClass phpClass : PhpIndex.getInstance(project).getAnyByFQN("\\" + target.implFqn)) {
+                phpClass.navigate(true);
+                return;
+            }
+        }
+        if (target.localPath == null) {
             return;
+        }
+        VirtualFile virtualFile = LocalFileSystem.getInstance().findFileByPath(target.localPath);
+        if (virtualFile == null) {
+            // 运行时刚生成、VFS 尚未见过的文件兜底
+            virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(target.localPath);
+        }
+        if (virtualFile != null) {
+            new OpenFileDescriptor(project, virtualFile).navigate(true);
         }
     }
 }

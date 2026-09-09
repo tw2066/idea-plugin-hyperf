@@ -57,6 +57,7 @@
 
         <projectService serviceImplementation="com.base.idea.hyperf.HyperfSettings"/>
         <projectService serviceImplementation="com.base.idea.hyperf.apidoc.ApiDocService"/>
+        <projectService serviceImplementation="com.base.idea.hyperf.di.DiMapService"/>
         <fileBasedIndex implementation="com.base.idea.hyperf.stub.ConfigKeyStubIndex"/>
         <fileBasedIndex implementation="com.base.idea.hyperf.stub.TranslationKeyStubIndex"/>
         <fileBasedIndex implementation="com.base.idea.hyperf.stub.EnvKeyStubIndex"/>

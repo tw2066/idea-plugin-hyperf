@@ -53,6 +53,33 @@ public class DiBindingResolver {
         }
     }
 
+    /**
+     * 接口的生效跳转目标：di-map.json（DiMapGenerateListener 生成的运行时真实映射）优先，
+     * 文件不存在或该 key 未收录时回退 {@link #resolveWinningBinding} 的静态分析。
+     *
+     * <p>di-map 命中即为准（即使与静态结果不同——它反映运行中的容器）；entry 的
+     * class/path 双空才算未命中。class 为 null（闭包工厂等）时返回仅带 path 的目标，
+     * 由 UI 层按文件打开。
+     */
+    @Nullable
+    public static DiBindingTarget resolveTarget(@NotNull Project project, @NotNull String interfaceFqn) {
+        DiMapModel.Entry entry = DiMapService.getInstance(project).find(project, interfaceFqn);
+        if (entry != null) {
+            String localPath = null;
+            if (entry.path != null) {
+                VirtualFile appRoot = HyperfRootUtil.resolve(project);
+                if (appRoot != null) {
+                    localPath = DiMapPaths.localize(entry.path, appRoot.getPath());
+                }
+            }
+            if (entry.className != null || localPath != null) {
+                return DiBindingTarget.fromDiMap(entry, localPath);
+            }
+        }
+        DiBindingValue winner = resolveWinningBinding(project, interfaceFqn);
+        return winner == null ? null : DiBindingTarget.fromStatic(winner);
+    }
+
     /** 接口的生效绑定；无绑定返回 null */
     @Nullable
     public static DiBindingValue resolveWinningBinding(@NotNull Project project, @NotNull String interfaceFqn) {
