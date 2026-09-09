@@ -35,7 +35,8 @@ import java.util.Set;
  */
 public final class ApiDocService {
 
-    private static final String DEFAULT_PATH = "runtime/container/http.json";
+    private static final String DEFAULT_DIR = "runtime/container";
+    private static final String HTTP_JSON_FILE = "http.json";
     private static final Set<String> HTTP_METHODS = Set.of("get", "post", "put", "patch", "delete", "options", "head");
 
     private Path cachedPath;
@@ -49,23 +50,30 @@ public final class ApiDocService {
     }
 
     /**
-     * 解析 http.json 路径:设置项为空 → 应用根 runtime/container/http.json;
+     * 解析 apidocs JSON 目录:设置项 jsonPathDir 缺省/留空 → 应用根 runtime/container;
      * 绝对路径原样使用;否则相对 Hyperf 应用根解析。
+     * di-map.json 等同目录文件的解析共用此方法（见 DiMapService）。
      */
-    public @Nullable Path resolveHttpJsonPath(@NotNull Project project) {
+    public @Nullable Path resolveJsonPathDir(@NotNull Project project) {
         VirtualFile appRoot = HyperfRootUtil.resolve(project);
         if (appRoot == null) {
             return null;
         }
-        String configured = HyperfSettings.getInstance(project).httpJsonPath.trim();
+        String configured = HyperfSettings.getInstance(project).jsonPathDir.trim();
         if (configured.isEmpty()) {
-            return Paths.get(appRoot.getPath(), DEFAULT_PATH.split("/"));
+            return Paths.get(appRoot.getPath(), DEFAULT_DIR.split("/"));
         }
-        Path path = Paths.get(configured);
-        if (path.isAbsolute()) {
-            return path;
+        Path dir = Paths.get(configured);
+        if (dir.isAbsolute()) {
+            return dir;
         }
-        return Paths.get(appRoot.getPath()).resolve(path).normalize();
+        return Paths.get(appRoot.getPath()).resolve(dir).normalize();
+    }
+
+    /** http.json 路径 = JSON 目录 + http.json */
+    public @Nullable Path resolveHttpJsonPath(@NotNull Project project) {
+        Path dir = resolveJsonPathDir(project);
+        return dir == null ? null : dir.resolve(HTTP_JSON_FILE);
     }
 
     /** 读取并缓存解析结果;文件不存在/损坏时返回 EMPTY(功能静默关闭) */

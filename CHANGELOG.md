@@ -1,6 +1,16 @@
 # Changelog
 
 本插件所有版本的显著变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
+
+## [Unreleased]
+
+### 新增
+
+- DI 接口绑定：优先读 apidocs 组件启动时生成的 `runtime/container/di-map.json`（运行时真实容器映射，覆盖闭包工厂等静态分析收不到的绑定）；class 为空的映射点击链接打开工厂定义文件；文件缺失或未收录时回退原静态分析
+
+### 变更
+
+- 设置项 "Http Json Path" 改为 "Json Path Dir"：由 http.json 文件路径改为 apidocs JSON 目录（http.json、di-map.json 同目录），默认 `runtime/container`（留空按默认处理）；旧设置值失效后回退默认目录
 ## [1.0.6]
 
 ### 优化

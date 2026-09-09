@@ -35,7 +35,7 @@ public class HyperfProjectSettingsForm implements Configurable {
     private JTextField textTranslationLang;
     private JTextField textTranslationPath;
     private JTextField textPhpBinaryPath;
-    private JTextField textHttpJsonPath;
+    private JTextField textJsonPathDir;
 
     public HyperfProjectSettingsForm(@NotNull final Project project) {
         this.project = project;
@@ -67,10 +67,10 @@ public class HyperfProjectSettingsForm implements Configurable {
         textTranslationPath = new JTextField();
         textTranslationLang = new JTextField();
         textPhpBinaryPath = new JTextField();
-        textHttpJsonPath = new JTextField();
+        textJsonPathDir = new JTextField();
         textTranslationLang.setToolTipText("If you have more than one language in project, this one will be first in \"Go to\" translation options");
         textPhpBinaryPath.setToolTipText("PHP executable for Hyperf menu commands. Empty = project CLI interpreter, then php from PATH");
-        textHttpJsonPath.setToolTipText("apidocs http.json path. Empty = <app root>/runtime/container/http.json; absolute or relative to app root");
+        textJsonPathDir.setToolTipText("Directory of apidocs json files (http.json, di-map.json). Default = <app root>/runtime/container; absolute or relative to app root");
 
         // 字段区：GridBagLayout，标签列 + 输入列
         JPanel fields = new JPanel(new GridBagLayout());
@@ -103,8 +103,8 @@ public class HyperfProjectSettingsForm implements Configurable {
 
         label.gridy = 3;
         field.gridy = 3;
-        fields.add(new JLabel("Http Json Path"), label);
-        fields.add(textHttpJsonPath, field);
+        fields.add(new JLabel("Json Path Dir"), label);
+        fields.add(textJsonPathDir, field);
 
         // 垂直弹簧，把内容顶到面板上方
         GridBagConstraints glue = new GridBagConstraints();
@@ -138,7 +138,7 @@ public class HyperfProjectSettingsForm implements Configurable {
                 || !textTranslationLang.getText().equals(getSettings().translationLang)
                 || !textTranslationPath.getText().equals(getSettings().translationPath)
                 || !textPhpBinaryPath.getText().equals(getSettings().phpBinaryPath)
-                || !textHttpJsonPath.getText().equals(getSettings().httpJsonPath);
+                || !textJsonPathDir.getText().equals(getSettings().jsonPathDir);
     }
 
     /** Apply 按钮：把界面值写回持久化设置 */
@@ -151,7 +151,7 @@ public class HyperfProjectSettingsForm implements Configurable {
         getSettings().translationLang = textTranslationLang.getText();
         getSettings().translationPath = textTranslationPath.getText();
         getSettings().phpBinaryPath = textPhpBinaryPath.getText().trim();
-        getSettings().httpJsonPath = textHttpJsonPath.getText().trim();
+        getSettings().jsonPathDir = textJsonPathDir.getText().trim();
     }
 
     /** Reset 按钮：用持久化值刷新界面 */
@@ -172,7 +172,7 @@ public class HyperfProjectSettingsForm implements Configurable {
         textTranslationLang.setText(getSettings().translationLang);
         textTranslationPath.setText(getSettings().translationPath);
         textPhpBinaryPath.setText(getSettings().phpBinaryPath);
-        textHttpJsonPath.setText(getSettings().httpJsonPath);
+        textJsonPathDir.setText(getSettings().jsonPathDir);
     }
 
     @Override

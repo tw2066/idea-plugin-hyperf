@@ -37,14 +37,10 @@ public final class DiMapService {
         return project.getService(DiMapService.class);
     }
 
-    /** di-map.json 路径：复用 http.json 的解析逻辑取其所在目录（listener 与 http.json 同写到
-     *  api_docs 的 output_dir）；http.json 配了自定义路径时自动跟随。应用根定位不到返回 null */
+    /** di-map.json 路径 = apidocs JSON 目录 + di-map.json（listener 与 http.json 同写到
+     *  api_docs 的 output_dir；设置项 jsonPathDir 配置时自动跟随）。应用根定位不到返回 null */
     public @Nullable Path resolveDiMapPath(@NotNull Project project) {
-        Path httpJsonPath = ApiDocService.getInstance(project).resolveHttpJsonPath(project);
-        if (httpJsonPath == null) {
-            return null;
-        }
-        Path dir = httpJsonPath.getParent();
+        Path dir = ApiDocService.getInstance(project).resolveJsonPathDir(project);
         return dir == null ? null : dir.resolve("di-map.json");
     }
 

@@ -14,7 +14,7 @@
   - 兼容 Hyperf 3.2 的 `@method static` 魔术方法 Router 写法
   - 补全列表来自 `\App\Controller` 命名空间下所有控制器的 public action
 - **API 路由**（apidocs，路由搜索 + 生成 HTTP 请求）：
-  - 需安装 [tw2066/api-docs](https://github.com/tw2066/api-docs) 组件，解析其生成的 `runtime/container/http.json`（OpenAPI 3.0，文件路径可在设置页配置）
+  - 需安装 [tw2066/api-docs](https://github.com/tw2066/api-docs) 组件，解析其生成的 `runtime/container/http.json`（OpenAPI 3.0，目录可在设置页 Json Path Dir 配置）
   - Search Everywhere（双击 Shift）新增 **Routes** 标签页：按路由路径/方法名过滤，回车跳转到 `x-code-path` 指向的控制器方法
   - 路由方法名旁显示 API 图标，点击生成 `POST http://host/path` 请求行并追加到 Scratches 下 `<控制器名>.http`（HTTP Client 格式，右侧拆分打开）；一个方法对应多个路由时弹列表选择
 - **配置键**（索引、补全与跳转）：
@@ -51,6 +51,7 @@
   - 类名已知时（`::` 前解析出 FQN 或拼接左侧 `::class`）输入方法名有补全提示；`'FQN::method'` 跳具体方法，方法部分支持 `*` 通配（列出全部匹配方法）；类部分带 `*` 不跳转
 - **DI 接口绑定**（悬停文档，不抢占跳转）：
   - 悬停（或 Ctrl+Q）在接口上时，原生文档弹窗末尾追加 `Dependencies: \App\Foo\Impl`
+  - 优先读 apidocs 组件启动时生成的 `runtime/container/di-map.json`（运行时真实容器映射，含闭包工厂等静态分析收不到的绑定；class 为空时点击链接打开工厂定义文件）；文件缺失或未收录时回退静态分析
   - 索引项目 `config/autoload/dependencies.php` 与 vendor 组件 `ConfigProvider` 的 `dependencies`，支持 `new PriorityDefinition(X::class, n)` 权重绑定
   - 生效规则与框架逐条对齐：项目 dependencies.php 无条件覆盖；vendor 间按 `composer.lock` 声明顺序模拟 `ProviderConfig::merge`（PriorityDefinition 形态有覆盖保护、权重高者赢、同权重 lock 靠前赢）
 - **缓存监听器**（补全与双向跳转）：
