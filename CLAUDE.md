@@ -29,6 +29,7 @@ PhpStorm 插件，为 [Hyperf](https://www.hyperf.io) PHP 框架提供 IDE 支�
 - 控制台输出为 GBK，乱码时管道加 `iconv -f GBK -t UTF-8`。
 - **测试**：纯逻辑类（不碰 IDE 平台，如 `crontab/CronExpression`）的 JUnit 4 单测可直接 `./gradlew test`；依赖已删除的 `LightCodeInsightFixtureTestCase` 的遗留 fixture 测试（`ConfigTest`、`HyperflLightCodeInsightFixtureTestCase`）在 build.gradle 中按文件名 exclude，未迁移到新测试框架。
 - `runIde -PopenProject="D:\java\hyperf-skeleton-3.2"` 可让沙箱启动后直接打开指定项目（build.gradle 中已加该参数支持）。hyperf-skeleton-3.2 的 `.idea/hyperf-plugin.xml` 已存 `pluginEnabled=true`，沙箱打开同一目录时设置直接生效，无需手动启用。
+- **EAP 沙箱（免许可调试）**：正式版沙箱有试用许可限制；EAP 版无此限制。EAP 不在 intellij-repository 坐标里，需下载 zip 解压为本地 IDE（如 `D:\ides\PhpStorm-263.3889.75`，当前 EAP 为 2026.3，build 263.x），再用 `-PeapIdePath=<解压目录>` 切换（build.gradle 中 `local()` 分支）；沙箱目录按 EAP 构建号独立（`PS-263.*/`）。发布与兼容性验证仍用正式版（不加该参数）。
 
 ## 沙箱调试与验证
 

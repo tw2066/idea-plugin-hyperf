@@ -20,7 +20,13 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 
     intellijPlatform {
-        phpstorm(ideaVersion)
+        // EAP 无许可限制，适合沙箱调试：-PeapIdePath=D:\ides\PhpStorm-263.3889.75
+        // 发布/兼容性验证仍用默认的 phpstorm(ideaVersion) 正式版。
+        if (project.hasProperty('eapIdePath')) {
+            local(project.property('eapIdePath').toString())
+        } else {
+            phpstorm(ideaVersion)
+        }
         bundledPlugins(['com.jetbrains.php', 'org.jetbrains.plugins.terminal'])
     }
 }
