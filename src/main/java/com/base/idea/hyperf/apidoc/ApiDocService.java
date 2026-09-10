@@ -38,12 +38,15 @@ public final class ApiDocService {
     private static final String DEFAULT_DIR = "runtime/container";
     private static final String HTTP_JSON_FILE = "http.json";
     private static final Set<String> HTTP_METHODS = Set.of("get", "post", "put", "patch", "delete", "options", "head");
+    /** 距上次磁盘检查不足该间隔时直接返回缓存（含"文件不存在"态），避免行标记等逐元素回调里反复 stat */
+    private static final long RECHECK_INTERVAL_MS = 1000;
 
     private Path cachedPath;
     private FileTime cachedStamp;
     private ApiDocModel cachedModel = ApiDocModel.EMPTY;
     /** 已警告过的 stamp,损坏 JSON 按版本只提示一次 */
     private FileTime warnedStamp;
+    private long lastCheckTime;
 
     public static ApiDocService getInstance(@NotNull Project project) {
         return project.getService(ApiDocService.class);
@@ -78,9 +81,14 @@ public final class ApiDocService {
 
     /** 读取并缓存解析结果;文件不存在/损坏时返回 EMPTY(功能静默关闭) */
     public synchronized @NotNull ApiDocModel getModel(@NotNull Project project) {
+        long now = System.currentTimeMillis();
+        if (now - lastCheckTime < RECHECK_INTERVAL_MS) {
+            return cachedModel;
+        }
+        lastCheckTime = now;
         Path path = resolveHttpJsonPath(project);
         if (path == null) {
-            return ApiDocModel.EMPTY;
+            return cache(null, null, ApiDocModel.EMPTY);
         }
         FileTime stamp;
         try {
@@ -124,7 +132,7 @@ public final class ApiDocService {
         return getModel(project).baseUrl;
     }
 
-    private ApiDocModel cache(@NotNull Path path, @Nullable FileTime stamp, @NotNull ApiDocModel model) {
+    private ApiDocModel cache(@Nullable Path path, @Nullable FileTime stamp, @NotNull ApiDocModel model) {
         cachedPath = path;
         cachedStamp = stamp;
         cachedModel = model;

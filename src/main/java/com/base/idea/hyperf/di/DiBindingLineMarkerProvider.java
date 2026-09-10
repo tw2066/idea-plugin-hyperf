@@ -90,15 +90,17 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
             PsiElement container = PsiTreeUtil.getParentOfType(element, ParameterList.class, Field.class);
             Document document = PsiDocumentManager.getInstance(element.getProject())
                     .getDocument(element.getContainingFile());
+            // 平台要求 marker 锚在叶子元素上（否则每次高亮刷 Performance warning）：锚到类引用的 identifier
+            PsiElement anchor = element.getFirstChild() != null ? element.getFirstChild() : element;
             if (container == null || document == null) {
-                return createMarker(element, Collections.singletonList(
+                return createMarker(anchor, Collections.singletonList(
                         new Target(element, element.getText(), winner)));
             }
             List<Target> lineTargets = collectLineTargets(container, document.getLineNumber(element.getTextOffset()));
             if (lineTargets.isEmpty() || lineTargets.get(0).ref != element) {
                 return null;
             }
-            return createMarker(element, lineTargets);
+            return createMarker(anchor, lineTargets);
         }
         return null;
     }
@@ -187,11 +189,9 @@ public class DiBindingLineMarkerProvider implements LineMarkerProvider {
         if (target.localPath == null) {
             return;
         }
+        // 不用 refreshAndFindFileByPath：同步 VFS 刷新跑在 EDT（点击回调）上会卡 UI；
+        // di-map 的 path 指向的多是项目内已索引文件，VFS 没见过时放弃跳转
         VirtualFile virtualFile = LocalFileSystem.getInstance().findFileByPath(target.localPath);
-        if (virtualFile == null) {
-            // 运行时刚生成、VFS 尚未见过的文件兜底
-            virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(target.localPath);
-        }
         if (virtualFile != null) {
             new OpenFileDescriptor(project, virtualFile).navigate(true);
         }

@@ -27,11 +27,15 @@ import java.util.Objects;
  */
 public final class DiMapService {
 
+    /** 距上次磁盘检查不足该间隔时直接返回缓存（含"文件不存在"态），避免行标记等逐元素回调里反复 stat */
+    private static final long RECHECK_INTERVAL_MS = 1000;
+
     private Path cachedPath;
     private FileTime cachedStamp;
     private DiMapModel cachedModel = DiMapModel.EMPTY;
     /** 已警告过的 stamp，损坏 JSON 按版本只提示一次 */
     private FileTime warnedStamp;
+    private long lastCheckTime;
 
     public static DiMapService getInstance(@NotNull Project project) {
         return project.getService(DiMapService.class);
@@ -46,9 +50,14 @@ public final class DiMapService {
 
     /** 读取并缓存解析结果；文件不存在/损坏时返回 EMPTY */
     public synchronized @NotNull DiMapModel getModel(@NotNull Project project) {
+        long now = System.currentTimeMillis();
+        if (now - lastCheckTime < RECHECK_INTERVAL_MS) {
+            return cachedModel;
+        }
+        lastCheckTime = now;
         Path path = resolveDiMapPath(project);
         if (path == null) {
-            return DiMapModel.EMPTY;
+            return cache(null, null, DiMapModel.EMPTY);
         }
         FileTime stamp;
         try {
@@ -79,7 +88,7 @@ public final class DiMapService {
         return getModel(project).find(fqn);
     }
 
-    private DiMapModel cache(@NotNull Path path, @Nullable FileTime stamp, @NotNull DiMapModel model) {
+    private DiMapModel cache(@Nullable Path path, @Nullable FileTime stamp, @NotNull DiMapModel model) {
         cachedPath = path;
         cachedStamp = stamp;
         cachedModel = model;

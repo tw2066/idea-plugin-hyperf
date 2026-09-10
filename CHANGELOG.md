@@ -2,7 +2,7 @@
 
 本插件所有版本的显著变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [Unreleased]
+## [1.0.6]
 
 ### 新增
 
@@ -11,11 +11,12 @@
 ### 变更
 
 - 设置项 "Http Json Path" 改为 "Json Path Dir"：由 http.json 文件路径改为 apidocs JSON 目录（http.json、di-map.json 同目录），默认 `runtime/container`（留空按默认处理）；旧设置值失效后回退默认目录
-## [1.0.6]
 
 ### 优化
 
 - API 路由标记：生成请求按 http.json 的 OpenAPI 参数定义补齐骨架——`requestBody` 生成 JSON body（解析 `$ref` DTO、嵌套对象/数组，样例值按 example > default > enum > 类型占位），query/path 参数拼入 URL；仅 2026.2+ 生效，低版本保持裸请求行
+- http.json / di-map.json 读取加 1s 复查间隔：间隔内直接用缓存（含文件不存在态），避免行标记逐元素回调反复 stat 磁盘
+- DI 绑定跳转不再用 `refreshAndFindFileByPath` 兜底（同步 VFS 刷新跑在 EDT 上会卡 UI）；行标记锚点改为叶子元素，消除平台 Performance warning
 
 ## [1.0.5]
 

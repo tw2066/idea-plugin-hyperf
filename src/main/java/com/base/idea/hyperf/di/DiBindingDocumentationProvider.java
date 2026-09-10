@@ -101,11 +101,8 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
         if (anchorPos >= 0) {
             path = path.substring(0, anchorPos);
         }
+        // 不用 refreshAndFindFileByPath：同步 VFS 刷新跑在 EDT（链接点击）上会卡 UI，VFS 没见过则放弃
         VirtualFile virtualFile = LocalFileSystem.getInstance().findFileByPath(path);
-        if (virtualFile == null) {
-            // 运行时刚生成、VFS 尚未见过的文件兜底
-            virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(path);
-        }
         PsiFile psiFile = virtualFile == null ? null : psiManager.findFile(virtualFile);
         if (psiFile == null) {
             return null;
