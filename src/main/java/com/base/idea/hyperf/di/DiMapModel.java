@@ -24,11 +24,15 @@ public final class DiMapModel {
         this.resolved = resolved;
     }
 
-    /** 查接口/服务名映射：resolved 优先（factory 的真实产物类在这里），definitions 兜底 */
+    /** 查接口/服务名映射：resolved 优先；其 class/path 双空时整项回退 definitions，不做字段级混合 */
     public @Nullable Entry find(@NotNull String fqn) {
         String key = normalizeKey(fqn);
         Entry entry = resolved.get(key);
-        return entry != null ? entry : definitions.get(key);
+        if (entry != null && entry.hasTarget()) {
+            return entry;
+        }
+        Entry definition = definitions.get(key);
+        return definition != null ? definition : entry;
     }
 
     public int definitionCount() {
@@ -51,8 +55,16 @@ public final class DiMapModel {
 
         public Entry(@Nullable String type, @Nullable String className, @Nullable String path) {
             this.type = type;
-            this.className = className;
-            this.path = path;
+            this.className = emptyToNull(className);
+            this.path = emptyToNull(path);
+        }
+
+        private boolean hasTarget() {
+            return className != null || path != null;
+        }
+
+        private static @Nullable String emptyToNull(@Nullable String value) {
+            return value == null || value.isEmpty() ? null : value;
         }
     }
 }

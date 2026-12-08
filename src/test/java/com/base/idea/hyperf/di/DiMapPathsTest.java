@@ -27,6 +27,28 @@ public class DiMapPathsTest {
     }
 
     @Test
+    public void wslMountPathOnLinuxRootStaysUnix() {
+        assertEquals("/mnt/d/java/proj/app/Foo.php",
+                DiMapPaths.localize("/mnt/d/java/proj/app/Foo.php", "/mnt/d/java/proj"));
+        assertEquals("/mnt/d/java/proj/app/Foo.php",
+                DiMapPaths.localize("/mnt/d/java/proj/app/Foo.php", LINUX_ROOT));
+    }
+
+    @Test
+    public void uppercaseWslMountPathToWindowsDrive() {
+        assertEquals("D:/java/x.php", DiMapPaths.localize("/mnt/D/java/x.php", WIN_ROOT));
+        assertEquals("I:/java/x.php", DiMapPaths.localize("/mnt/i/java/x.php", WIN_ROOT));
+    }
+
+    @Test
+    public void alreadyUncPathIsNotPrefixedAgain() {
+        String localhost = "//wsl.localhost/Ubuntu-24.04/home/tw/hyperf/app/Foo.php";
+        assertEquals(localhost, DiMapPaths.localize(localhost, UNC_ROOT));
+        assertEquals("//wsl$/Ubuntu/home/tw/x.php",
+                DiMapPaths.localize("\\\\wsl$\\Ubuntu\\home\\tw\\x.php", UNC_ROOT));
+    }
+
+    @Test
     public void relativePathJoinsAppRoot() {
         assertEquals("D:/java/hyperf-skeleton-3.2/app/Service/UserService2.php",
                 DiMapPaths.localize("app/Service/UserService2.php", WIN_ROOT));

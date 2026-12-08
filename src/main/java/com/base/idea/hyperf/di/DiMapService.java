@@ -22,70 +22,93 @@ import java.util.Objects;
  * Hyperf 启动时由 DiMapGenerateListener 生成的 di-map.json（运行时真实容器映射）读取服务。
  *
  * <p>读文件走 java.nio 而非 VFS：框架运行时刚写的文件 VFS 可能从未见过，
- * Path + mtime 双键缓存彻底规避刷新问题（ApiDocService 同款模式）。
- * 文件不存在/损坏时返回 EMPTY，DI 功能静默回退到静态分析（{@link DiBindingResolver}）。
+ * Path + mtime 双键缓存规避刷新问题。1s 复查使用单调时钟且按路径隔离；
+ * 临时读取/解析失败保留同路径的最后有效模型，只有成功解析才发布新 stamp。
  */
 public final class DiMapService {
 
-    /** 距上次磁盘检查不足该间隔时直接返回缓存（含"文件不存在"态），避免行标记等逐元素回调里反复 stat */
-    private static final long RECHECK_INTERVAL_MS = 1000;
+    private static final long RECHECK_INTERVAL_NANOS = 1_000_000_000L;
 
     private Path cachedPath;
     private FileTime cachedStamp;
     private DiMapModel cachedModel = DiMapModel.EMPTY;
-    /** 已警告过的 stamp，损坏 JSON 按版本只提示一次 */
+    private long lastCheckNanos;
+    /** 同一路径同一 stamp 连续失败第二次才告警，规避启动时半写文件 */
+    private Path failedPath;
+    private FileTime failedStamp;
+    private Path warnedPath;
     private FileTime warnedStamp;
-    private long lastCheckTime;
 
     public static DiMapService getInstance(@NotNull Project project) {
         return project.getService(DiMapService.class);
     }
 
-    /** di-map.json 路径 = apidocs JSON 目录 + di-map.json（listener 与 http.json 同写到
-     *  api_docs 的 output_dir；设置项 jsonPathDir 配置时自动跟随）。应用根定位不到返回 null */
+    /** di-map.json 路径 = apidocs JSON 目录 + di-map.json；应用根定位不到返回 null */
     public @Nullable Path resolveDiMapPath(@NotNull Project project) {
         Path dir = ApiDocService.getInstance(project).resolveJsonPathDir(project);
         return dir == null ? null : dir.resolve("di-map.json");
     }
 
-    /** 读取并缓存解析结果；文件不存在/损坏时返回 EMPTY */
+    /** 读取并缓存解析结果；文件不存在或尚无可用模型时返回 EMPTY */
     public synchronized @NotNull DiMapModel getModel(@NotNull Project project) {
-        long now = System.currentTimeMillis();
-        if (now - lastCheckTime < RECHECK_INTERVAL_MS) {
-            return cachedModel;
-        }
-        lastCheckTime = now;
+        // 路径解析只读设置和 CachedValue；放在闸门前可让设置变更立即绕开旧路径缓存
         Path path = resolveDiMapPath(project);
         if (path == null) {
-            return cache(null, null, DiMapModel.EMPTY);
+            return cachedModel;
         }
+        long now = System.nanoTime();
+        if (path.equals(cachedPath) && now - lastCheckNanos < RECHECK_INTERVAL_NANOS) {
+            return cachedModel;
+        }
+        lastCheckNanos = now;
+
         FileTime stamp;
         try {
             stamp = Files.getLastModifiedTime(path);
         } catch (NoSuchFileException e) {
+            failedPath = null;
+            failedStamp = null;
             return cache(path, null, DiMapModel.EMPTY);
         } catch (IOException e) {
-            return cache(path, null, DiMapModel.EMPTY);
+            return keepLastGood(path);
         }
         if (path.equals(cachedPath) && stamp.equals(cachedStamp)) {
             return cachedModel;
         }
-        DiMapModel model;
         try {
-            model = parse(Files.readString(path));
+            DiMapModel model = parse(Files.readString(path));
+            failedPath = null;
+            failedStamp = null;
+            return cache(path, stamp, model);
         } catch (Exception e) {
-            model = DiMapModel.EMPTY;
-            if (!Objects.equals(warnedStamp, stamp)) {
-                warnedStamp = stamp;
-                IdeHelper.notifyWarning(project, "Failed to parse " + path + ": " + e.getMessage());
-            }
+            warnOnRepeatedFailure(project, path, stamp, e);
+            return keepLastGood(path);
         }
-        return cache(path, stamp, model);
     }
 
     /** 查接口/服务名映射（resolved 优先）；无 di-map.json 或无此 key 返回 null */
     public @Nullable DiMapModel.Entry find(@NotNull Project project, @NotNull String fqn) {
         return getModel(project).find(fqn);
+    }
+
+    /** 同一路径失败时保留最后有效模型；切到新路径后不使用旧路径模型 */
+    private DiMapModel keepLastGood(@NotNull Path path) {
+        if (!path.equals(cachedPath)) {
+            return cache(path, null, DiMapModel.EMPTY);
+        }
+        return cachedModel;
+    }
+
+    private void warnOnRepeatedFailure(@NotNull Project project, @NotNull Path path,
+                                       @NotNull FileTime stamp, @NotNull Exception error) {
+        boolean repeated = path.equals(failedPath) && Objects.equals(failedStamp, stamp);
+        if (repeated && (!path.equals(warnedPath) || !Objects.equals(warnedStamp, stamp))) {
+            warnedPath = path;
+            warnedStamp = stamp;
+            IdeHelper.notifyWarning(project, "Failed to parse " + path + ": " + error.getMessage());
+        }
+        failedPath = path;
+        failedStamp = stamp;
     }
 
     private DiMapModel cache(@Nullable Path path, @Nullable FileTime stamp, @NotNull DiMapModel model) {
@@ -95,9 +118,9 @@ public final class DiMapService {
         return model;
     }
 
-    /** 私有静态纯函数，单测反射调用。宽容解析：顶层只认 definitions/resolved，其余字段忽略；
+    /** 包级静态纯函数供单测。宽容解析：顶层只认 definitions/resolved，其余字段忽略；
      *  缺字段→null，非对象条目跳过 */
-    private static @NotNull DiMapModel parse(@NotNull String content) {
+    static @NotNull DiMapModel parse(@NotNull String content) {
         JsonObject root = JsonParser.parseString(content).getAsJsonObject();
         return new DiMapModel(parseTable(root.get("definitions")), parseTable(root.get("resolved")));
     }
@@ -121,6 +144,10 @@ public final class DiMapService {
     }
 
     private static @Nullable String stringOrNull(@Nullable JsonElement element) {
-        return element != null && element.isJsonPrimitive() ? element.getAsString() : null;
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        String value = element.getAsString();
+        return value.isEmpty() ? null : value;
     }
 }

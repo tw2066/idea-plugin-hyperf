@@ -1,22 +1,22 @@
 package com.base.idea.hyperf.di;
 
+import com.base.idea.hyperf.HyperfStartupActivity;
 import com.intellij.lang.LanguageDocumentation;
 import com.intellij.lang.documentation.AbstractDocumentationProvider;
 import com.intellij.lang.documentation.DocumentationMarkup;
 import com.intellij.lang.documentation.DocumentationProvider;
 import com.intellij.openapi.util.text.StringUtil;
-import com.intellij.openapi.vfs.LocalFileSystem;
-import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElement;
-import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
-import com.intellij.psi.util.PsiTreeUtil;
 import com.jetbrains.php.PhpIndex;
 import com.jetbrains.php.lang.PhpLanguage;
 import com.jetbrains.php.lang.psi.elements.PhpClass;
-import com.base.idea.hyperf.HyperfStartupActivity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.net.URLDecoder;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 /**
  * DI 接口绑定的悬停文档追加。
@@ -25,13 +25,13 @@ import org.jetbrains.annotations.Nullable;
  * 再把生效实现（di-map.json 运行时映射优先，否则按权重静态裁决，见 {@link DiBindingResolver}）以
  * {@code Dependencies: \App\Foo\Impl} 追加到内容区末尾；实现类是可点击链接
  * （{@code psi_element://} 协议，经 {@link #getDocumentationElementForLink} 解析跳转）。
- * class 为空的映射（闭包工厂等）链接指向定义文件。非接口或无绑定时返回 null，完全交还原生文档。
+ * FQN 不可解析但 path 有效时使用文件链接；class 为空时也只显示文件。非接口或无绑定时返回 null。
  */
 public class DiBindingDocumentationProvider extends AbstractDocumentationProvider {
 
     /** 平台文档弹窗只对 psi_element:// 协议的链接走 provider 解析（其他 scheme 会被当浏览器 URL） */
     private static final String LINK_PREFIX = "psi_element://";
-    /** class 为空的映射（闭包工厂等）链接编码为 psi_element://file/<路径>，与 FQN 分支区分 */
+    /** 文件链接编码为 psi_element://file/<URL 编码路径>，与 FQN 分支区分 */
     private static final String FILE_LINK_PREFIX = "file/";
 
     @Override
@@ -49,10 +49,21 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
             return null;
         }
 
-        // 标签与原生文档的 Signature/Source 一致用灰色；实现类显示完整命名空间
-        String link = target.implFqn != null
-                ? "<a href=\"" + LINK_PREFIX + target.implFqn + "\">\\" + target.implFqn + "</a>"
-                : "<a href=\"" + LINK_PREFIX + FILE_LINK_PREFIX + target.localPath + "\">" + target.displayText() + "</a>";
+        // FQN 未收录时与行标记保持一致，使用 localPath 兜底；两者都不可用则只显示文本
+        boolean classResolvable = target.implFqn != null && !PhpIndex.getInstance(element.getProject())
+                .getAnyByFQN("\\" + target.implFqn).isEmpty();
+        String text = StringUtil.escapeXmlEntities(target.displayText());
+        String link;
+        if (classResolvable) {
+            String href = StringUtil.escapeXmlEntities(LINK_PREFIX + target.implFqn);
+            link = "<a href=\"" + href + "\">" + text + "</a>";
+        } else if (target.localPath != null) {
+            String href = StringUtil.escapeXmlEntities(
+                    LINK_PREFIX + FILE_LINK_PREFIX + encodeFileLinkPath(target.localPath));
+            link = "<a href=\"" + href + "\">" + text + "</a>";
+        } else {
+            link = text;
+        }
         String extra = "<br/>" + DocumentationMarkup.GRAYED_START + "Dependencies: " + DocumentationMarkup.GRAYED_END + link;
 
         // 链式取原生文档（order="first" 使我们先于 PHP 原生提供者被调用，需自行委托）
@@ -69,7 +80,7 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
         if (baseDoc == null) {
             return extra;
         }
-        // 插进内容区（CONTENT_END 之前），保持与原生文档一致的字体与颜色
+        // 插进内容区（CONTENT_END 之前），保持与原生文档一致的字体和颜色
         int contentEnd = baseDoc.lastIndexOf(DocumentationMarkup.CONTENT_END);
         if (contentEnd >= 0) {
             return baseDoc.substring(0, contentEnd) + extra + baseDoc.substring(contentEnd);
@@ -77,8 +88,7 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
         return baseDoc + extra;
     }
 
-    /** 解析文档链接为对应类元素。注意：平台在调用前已剥掉 psi_element:// 前缀，这里收到的就是 FQN；
-     * 解析不了（如原生文档里的方法/锚点链接）返回 null，交给原生提供者兜底 */
+    /** 平台已剥掉 psi_element:// 和 ### 锚点；trimStart 同时兼容带前缀的直接调用。 */
     @Override
     public @Nullable PsiElement getDocumentationElementForLink(PsiManager psiManager, String link, PsiElement context) {
         if (link == null || context == null || !HyperfStartupActivity.isEnabled(context)) {
@@ -86,7 +96,13 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
         }
         String body = StringUtil.trimStart(link, LINK_PREFIX);
         if (body.startsWith(FILE_LINK_PREFIX)) {
-            return resolveFileElement(psiManager, body.substring(FILE_LINK_PREFIX.length()));
+            String path;
+            try {
+                path = decodeFileLinkPath(body.substring(FILE_LINK_PREFIX.length()));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+            return DiBindingNavigator.findDocumentationElement(psiManager, path);
         }
         String fqn = StringUtil.trimStart(body, "\\");
         for (PhpClass phpClass : PhpIndex.getInstance(context.getProject()).getAnyByFQN("\\" + fqn)) {
@@ -95,19 +111,12 @@ public class DiBindingDocumentationProvider extends AbstractDocumentationProvide
         return null;
     }
 
-    /** file/ 链接：按路径找文件，返回文件内首个 PhpClass（裸 PsiFile 文档为空，返回类则弹窗显示该类原生文档） */
-    private static @Nullable PsiElement resolveFileElement(@NotNull PsiManager psiManager, @NotNull String path) {
-        int anchorPos = path.indexOf('#');
-        if (anchorPos >= 0) {
-            path = path.substring(0, anchorPos);
-        }
-        // 不用 refreshAndFindFileByPath：同步 VFS 刷新跑在 EDT（链接点击）上会卡 UI，VFS 没见过则放弃
-        VirtualFile virtualFile = LocalFileSystem.getInstance().findFileByPath(path);
-        PsiFile psiFile = virtualFile == null ? null : psiManager.findFile(virtualFile);
-        if (psiFile == null) {
-            return null;
-        }
-        PhpClass phpClass = PsiTreeUtil.findChildOfType(psiFile, PhpClass.class);
-        return phpClass != null ? phpClass : psiFile;
+    /** 包级可见供纯逻辑往返测试；编码后不含 #、引号或 &，不会干扰 ### 锚点和 HTML 属性。 */
+    static @NotNull String encodeFileLinkPath(@NotNull String path) {
+        return URLEncoder.encode(path, StandardCharsets.UTF_8);
+    }
+
+    static @NotNull String decodeFileLinkPath(@NotNull String path) {
+        return URLDecoder.decode(path, StandardCharsets.UTF_8);
     }
 }

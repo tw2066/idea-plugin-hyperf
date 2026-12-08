@@ -2,8 +2,6 @@ package com.base.idea.hyperf.di;
 
 import org.junit.Test;
 
-import java.lang.reflect.Method;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -14,10 +12,8 @@ import static org.junit.Assert.assertTrue;
  */
 public class DiMapServiceParseTest {
 
-    private static DiMapModel parse(String content) throws Exception {
-        Method m = DiMapService.class.getDeclaredMethod("parse", String.class);
-        m.setAccessible(true);
-        return (DiMapModel) m.invoke(null, content);
+    private static DiMapModel parse(String content) {
+        return DiMapService.parse(content);
     }
 
     @Test
@@ -75,6 +71,46 @@ public class DiMapServiceParseTest {
         assertNull(a.path);
         assertNull(model.find("App\\B"));
         assertEquals("Hyperf\\DB\\MySQLConnection", model.find("db.connector.mysql").className);
+    }
+
+    @Test
+    public void find_emptyResolvedEntryFallsBackToDefinitions() {
+        String content = "{"
+                + "\"definitions\":{\"App\\\\A\":{\"class\":\"App\\\\AImpl\",\"path\":\"app/AImpl.php\"}},"
+                + "\"resolved\":{\"App\\\\A\":{\"type\":\"factory\"}}"
+                + "}";
+
+        DiMapModel.Entry entry = parse(content).find("App\\A");
+        assertEquals("App\\AImpl", entry.className);
+        assertEquals("app/AImpl.php", entry.path);
+    }
+
+    @Test
+    public void find_partialResolvedEntryDoesNotMergeDefinitionFields() {
+        String content = "{"
+                + "\"definitions\":{\"App\\\\A\":{\"class\":\"App\\\\Definition\",\"path\":\"app/Definition.php\"}},"
+                + "\"resolved\":{\"App\\\\A\":{\"class\":\"App\\\\Runtime\"}}"
+                + "}";
+
+        DiMapModel.Entry entry = parse(content).find("App\\A");
+        assertEquals("App\\Runtime", entry.className);
+        assertNull(entry.path);
+    }
+
+    @Test
+    public void parse_emptyAndNonStringTargetFieldsBecomeNull() {
+        String content = "{\"definitions\":{"
+                + "\"App\\\\A\":{\"type\":1,\"class\":\"\",\"path\":\"\"},"
+                + "\"App\\\\B\":{\"class\":false,\"path\":123}"
+                + "}}";
+
+        DiMapModel model = parse(content);
+        DiMapModel.Entry a = model.find("App\\A");
+        assertNull(a.type);
+        assertNull(a.className);
+        assertNull(a.path);
+        assertNull(model.find("App\\B").className);
+        assertNull(model.find("App\\B").path);
     }
 
     @Test

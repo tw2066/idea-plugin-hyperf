@@ -11,6 +11,8 @@ import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Paths;
 
 /**
  * Hyperf 插件的项目设置页（Settings → Hyperf Plugin）。
@@ -137,13 +139,20 @@ public class HyperfProjectSettingsForm implements Configurable {
                 || menuEnabled.isSelected() != getSettings().menuEnabled
                 || !textTranslationLang.getText().equals(getSettings().translationLang)
                 || !textTranslationPath.getText().equals(getSettings().translationPath)
-                || !textPhpBinaryPath.getText().equals(getSettings().phpBinaryPath)
-                || !textJsonPathDir.getText().equals(getSettings().jsonPathDir);
+                || !textPhpBinaryPath.getText().trim().equals(getSettings().phpBinaryPath)
+                || !textJsonPathDir.getText().trim().equals(getSettings().jsonPathDir);
     }
 
     /** Apply 按钮：把界面值写回持久化设置 */
     @Override
     public void apply() throws ConfigurationException {
+        String jsonPathDir = textJsonPathDir.getText().trim();
+        try {
+            Paths.get(jsonPathDir);
+        } catch (InvalidPathException e) {
+            throw new ConfigurationException("Invalid Json Path Dir: " + e.getMessage());
+        }
+
         getSettings().pluginEnabled = enabled.isSelected();
         getSettings().envEnabled = envEnabled.isSelected();
         getSettings().validationEnabled = validationEnabled.isSelected();
@@ -151,7 +160,7 @@ public class HyperfProjectSettingsForm implements Configurable {
         getSettings().translationLang = textTranslationLang.getText();
         getSettings().translationPath = textTranslationPath.getText();
         getSettings().phpBinaryPath = textPhpBinaryPath.getText().trim();
-        getSettings().jsonPathDir = textJsonPathDir.getText().trim();
+        getSettings().jsonPathDir = jsonPathDir;
     }
 
     /** Reset 按钮：用持久化值刷新界面 */

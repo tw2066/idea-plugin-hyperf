@@ -2,6 +2,19 @@
 
 本插件所有版本的显著变更。格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.0.7]
+
+### 修复
+
+- DI 运行时映射：修复 Linux `/mnt` 路径误转 Windows 盘符、UNC 重复前缀、空 resolved 条目遮蔽 definitions，以及空 class/非字符串字段导致的死链与错误命中
+- DI 文档与导航：FQN 不可解析时回退文件链接；文件路径统一 URL 编码与 HTML 转义；VFS 未见过文件时后台刷新并在 EDT 打开；文件文档优先选择同名非匿名类
+- http.json / di-map.json 缓存：同路径 1s 复查改用单调时钟，路径变化立即绕开旧缓存；读取/解析失败保留最后有效模型，连续失败才告警，避免半写文件覆盖有效数据
+- 设置页：非法 Json Path Dir 输入校验并回退默认目录；修复 PHP Binary Path / Json Path Dir 首尾空格导致 Apply 状态异常
+
+### 优化
+
+- DI 类型声明行标记按容器/行批量收集，并在每轮按 FQN 复用解析结果，避免重复索引查询与 PSI 遍历
+
 ## [1.0.6]
 
 ### 新增

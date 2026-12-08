@@ -16,6 +16,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -35,18 +36,20 @@ import java.util.Set;
  */
 public final class ApiDocService {
 
-    private static final String DEFAULT_DIR = "runtime/container";
+    private static final String DEFAULT_DIR = HyperfSettings.DEFAULT_JSON_PATH_DIR;
     private static final String HTTP_JSON_FILE = "http.json";
     private static final Set<String> HTTP_METHODS = Set.of("get", "post", "put", "patch", "delete", "options", "head");
-    /** 距上次磁盘检查不足该间隔时直接返回缓存（含"文件不存在"态），避免行标记等逐元素回调里反复 stat */
-    private static final long RECHECK_INTERVAL_MS = 1000;
+    private static final long RECHECK_INTERVAL_NANOS = 1_000_000_000L;
 
     private Path cachedPath;
     private FileTime cachedStamp;
     private ApiDocModel cachedModel = ApiDocModel.EMPTY;
-    /** 已警告过的 stamp,损坏 JSON 按版本只提示一次 */
+    private long lastCheckNanos;
+    /** 同一路径同一 stamp 连续失败第二次才告警，规避启动时半写文件 */
+    private Path failedPath;
+    private FileTime failedStamp;
+    private Path warnedPath;
     private FileTime warnedStamp;
-    private long lastCheckTime;
 
     public static ApiDocService getInstance(@NotNull Project project) {
         return project.getService(ApiDocService.class);
@@ -62,15 +65,21 @@ public final class ApiDocService {
         if (appRoot == null) {
             return null;
         }
-        String configured = HyperfSettings.getInstance(project).jsonPathDir.trim();
+        String value = HyperfSettings.getInstance(project).jsonPathDir;
+        String configured = value == null ? "" : value.trim();
         if (configured.isEmpty()) {
             return Paths.get(appRoot.getPath(), DEFAULT_DIR.split("/"));
         }
-        Path dir = Paths.get(configured);
-        if (dir.isAbsolute()) {
-            return dir;
+        try {
+            Path dir = Paths.get(configured);
+            if (dir.isAbsolute()) {
+                return dir;
+            }
+            return Paths.get(appRoot.getPath()).resolve(dir).normalize();
+        } catch (InvalidPathException e) {
+            // 非法设置不冒泡到行标记/悬停；回退默认目录，设置页同时提供输入校验
+            return Paths.get(appRoot.getPath(), DEFAULT_DIR.split("/"));
         }
-        return Paths.get(appRoot.getPath()).resolve(dir).normalize();
     }
 
     /** http.json 路径 = JSON 目录 + http.json */
@@ -79,39 +88,41 @@ public final class ApiDocService {
         return dir == null ? null : dir.resolve(HTTP_JSON_FILE);
     }
 
-    /** 读取并缓存解析结果;文件不存在/损坏时返回 EMPTY(功能静默关闭) */
+    /** 读取并缓存解析结果；文件不存在或尚无可用模型时返回 EMPTY */
     public synchronized @NotNull ApiDocModel getModel(@NotNull Project project) {
-        long now = System.currentTimeMillis();
-        if (now - lastCheckTime < RECHECK_INTERVAL_MS) {
-            return cachedModel;
-        }
-        lastCheckTime = now;
+        // 路径解析只读设置和 CachedValue；放在闸门前可让设置变更立即绕开旧路径缓存
         Path path = resolveHttpJsonPath(project);
         if (path == null) {
-            return cache(null, null, ApiDocModel.EMPTY);
+            return cachedModel;
         }
+        long now = System.nanoTime();
+        if (path.equals(cachedPath) && now - lastCheckNanos < RECHECK_INTERVAL_NANOS) {
+            return cachedModel;
+        }
+        lastCheckNanos = now;
+
         FileTime stamp;
         try {
             stamp = Files.getLastModifiedTime(path);
         } catch (NoSuchFileException e) {
+            failedPath = null;
+            failedStamp = null;
             return cache(path, null, ApiDocModel.EMPTY);
         } catch (IOException e) {
-            return cache(path, null, ApiDocModel.EMPTY);
+            return keepLastGood(path);
         }
         if (path.equals(cachedPath) && stamp.equals(cachedStamp)) {
             return cachedModel;
         }
-        ApiDocModel model;
         try {
-            model = parse(Files.readString(path));
+            ApiDocModel model = parse(Files.readString(path));
+            failedPath = null;
+            failedStamp = null;
+            return cache(path, stamp, model);
         } catch (Exception e) {
-            model = ApiDocModel.EMPTY;
-            if (!Objects.equals(warnedStamp, stamp)) {
-                warnedStamp = stamp;
-                IdeHelper.notifyWarning(project, "Failed to parse " + path + ": " + e.getMessage());
-            }
+            warnOnRepeatedFailure(project, path, stamp, e);
+            return keepLastGood(path);
         }
-        return cache(path, stamp, model);
     }
 
     public @NotNull List<ApiRoute> findByCodePath(@NotNull Project project, @NotNull String codePath) {
@@ -130,6 +141,26 @@ public final class ApiDocService {
 
     public @Nullable String getBaseUrl(@NotNull Project project) {
         return getModel(project).baseUrl;
+    }
+
+    /** 同一路径失败时保留最后有效模型；切到新路径后不使用旧路径模型 */
+    private ApiDocModel keepLastGood(@NotNull Path path) {
+        if (!path.equals(cachedPath)) {
+            return cache(path, null, ApiDocModel.EMPTY);
+        }
+        return cachedModel;
+    }
+
+    private void warnOnRepeatedFailure(@NotNull Project project, @NotNull Path path,
+                                       @NotNull FileTime stamp, @NotNull Exception error) {
+        boolean repeated = path.equals(failedPath) && Objects.equals(failedStamp, stamp);
+        if (repeated && (!path.equals(warnedPath) || !Objects.equals(warnedStamp, stamp))) {
+            warnedPath = path;
+            warnedStamp = stamp;
+            IdeHelper.notifyWarning(project, "Failed to parse " + path + ": " + error.getMessage());
+        }
+        failedPath = path;
+        failedStamp = stamp;
     }
 
     private ApiDocModel cache(@Nullable Path path, @Nullable FileTime stamp, @NotNull ApiDocModel model) {
